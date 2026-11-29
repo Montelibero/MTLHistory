@@ -252,6 +252,21 @@ type Request struct {
 	Path   string
 	Params url.Values
 	Pager  Pager
+	// Only, when non-empty, restricts the download to these source indexes
+	// (in configured order). Used when a source is known to lack the history.
+	Only []int
+}
+
+func (r Request) allows(i int) bool {
+	if len(r.Only) == 0 {
+		return true
+	}
+	for _, v := range r.Only {
+		if v == i {
+			return true
+		}
+	}
+	return false
 }
 
 // Sink receives records of one item. Reset is called every time a download
@@ -338,24 +353,32 @@ func (c *Client) CheckNetwork(ctx context.Context, i int) error {
 // Sources returns the configured sources.
 func (c *Client) Sources() []Source { return append([]Source(nil), c.sources...) }
 
-// FetchAll downloads every page of the request into sink, trying the sources
-// in configured order (starting from the source that last succeeded). When a
-// source fails, the download restarts from scratch on the next one.
+// FetchAll downloads every page of the request into sink, trying the allowed
+// sources in configured order (starting from the source that last succeeded).
+// When a source fails, the download restarts from scratch on the next one.
 func (c *Client) FetchAll(ctx context.Context, req Request, sink Sink) error {
 	if req.Pager == nil {
 		return errors.New("horizon: request has no pager")
 	}
 	n := len(c.sources)
 	start := c.preferred
-	var lastErr error
+	var order []int
 	for k := 0; k < n; k++ {
+		if i := (start + k) % n; req.allows(i) {
+			order = append(order, i)
+		}
+	}
+	if len(order) == 0 {
+		return fmt.Errorf("no horizon source is allowed for %s", req.Path)
+	}
+	var lastErr error
+	for k, i := range order {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		i := (start + k) % n
 		src := &c.sources[i]
 		if k > 0 {
-			from := c.sources[(start+k-1)%n].Label
+			from := c.sources[order[k-1]].Label
 			c.bump(func(s *Stats) { s.Switches++ })
 			c.log.Warn("switching horizon source", "module_path", req.Path, "from", from, "to", src.Label, "reason", lastErr)
 		}
@@ -381,7 +404,7 @@ func (c *Client) FetchAll(ctx context.Context, req Request, sink Sink) error {
 		lastErr = fmt.Errorf("%s: %w", src.Label, err)
 		c.log.Warn("horizon source failed", "path", req.Path, "source", src.Label, "err", err)
 	}
-	return fmt.Errorf("all %d horizon sources failed for %s: %w", n, req.Path, lastErr)
+	return fmt.Errorf("all %d horizon sources failed for %s: %w", len(order), req.Path, lastErr)
 }
 
 // Get fetches a single document (used for the network check).

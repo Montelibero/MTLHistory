@@ -10,11 +10,11 @@
 
 services:
   mtlhistory:
-    image: ghcr.io/montelibero/mtlhistory:v1.0.3
+    image: ghcr.io/montelibero/mtlhistory:v1.0.4
     build:
       context: .
       args:
-        VERSION: v1.0.3
+        VERSION: v1.0.4
     restart: unless-stopped
     stop_grace_period: 180s
     environment:

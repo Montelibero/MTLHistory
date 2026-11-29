@@ -114,10 +114,11 @@ type PairStatus struct {
 
 // MonthStatus is the per-month outcome of the last run.
 type MonthStatus struct {
-	Fetched      int  `json:"fetched"`
-	Total        int  `json:"total"`
-	Changed      bool `json:"changed"`
-	DepthWarning bool `json:"depth_warning,omitempty"`
+	Fetched      int    `json:"fetched"`
+	Total        int    `json:"total"`
+	Changed      bool   `json:"changed"`
+	DepthWarning bool   `json:"depth_warning,omitempty"`
+	Error        string `json:"error,omitempty"`
 }
 
 // ReadMeta reads trades/meta.json from a state. An unreadable file yields an
@@ -290,8 +291,13 @@ func (c *Collector) logWindowResult(p config.Pair, w Window, sink *monthSink) {
 
 // fetchWindow downloads one [start,end) window of a pair with failover.
 func (c *Collector) fetchWindow(ctx context.Context, p config.Pair, w Window) (*monthSink, error) {
+	return c.fetchWindowFrom(ctx, p, w, nil)
+}
+
+// fetchWindowFrom is fetchWindow restricted to the given source indexes.
+func (c *Collector) fetchWindowFrom(ctx context.Context, p config.Pair, w Window, only []int) (*monthSink, error) {
 	sink := &monthSink{window: w, resMS: c.resolution.Milliseconds(), records: map[int64][]byte{}, log: c.log}
-	req := horizon.Request{Path: "/trade_aggregations", Params: c.pairParams(p, w), Pager: horizon.NewStartTimePager(c.resolution, w.End)}
+	req := horizon.Request{Path: "/trade_aggregations", Params: c.pairParams(p, w), Pager: horizon.NewStartTimePager(c.resolution, w.End), Only: only}
 	if err := c.client.FetchAll(ctx, req, sink); err != nil {
 		return nil, fmt.Errorf("pair %s month %s: %w", p.ID, w.Month, err)
 	}

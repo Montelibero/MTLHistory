@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -253,5 +254,77 @@ func TestBackfillPartialFailure(t *testing.T) {
 	}
 	if plan.Message() != "trades: backfill 2025-10..2026-11" {
 		t.Fatalf("message: %s", plan.Message())
+	}
+}
+
+// A shallow source (short history) must never be used for months it does not
+// reach, and a failing deep source must produce an explicit error for the
+// month instead of silently "no trades".
+func TestBackfillNeverUsesShallowSourceForOldMonths(t *testing.T) {
+	deep := testutil.NewHorizonFake(t)
+	deep.Aggregations["MTL/EURMTL"] = backfillFixture()
+	deep.Aggregations["MTL/EURMTL"] = append(deep.Aggregations["MTL/EURMTL"],
+		testutil.Agg{TS: ms("2026-08-15T10:00:00Z"), Raw: testutil.AggJSON(ms("2026-08-15T10:00:00Z"), 3, "3", "")},
+		testutil.Agg{TS: ms("2026-09-15T10:00:00Z"), Raw: testutil.AggJSON(ms("2026-09-15T10:00:00Z"), 4, "4", "")})
+	shallow := testutil.NewHorizonFake(t)
+	// LOBSTR-like: history only from 2026-10-28
+	shallow.Aggregations["MTL/EURMTL"] = []testutil.Agg{
+		{TS: ms("2026-10-28T00:00:00Z"), Raw: testutil.AggJSON(ms("2026-10-28T00:00:00Z"), 9, "9", "")},
+		{TS: ms("2026-11-28T23:45:00Z"), Raw: testutil.AggJSON(ms("2026-11-28T23:45:00Z"), 8, "8", "")},
+	}
+	// The deep source is rate limited for August only.
+	deep.Hook = func(r *http.Request, n int) (int, map[string]string, func()) {
+		if r.URL.Path == "/trade_aggregations" && strings.Contains(r.URL.Query().Get("start_time"), "") {
+			if st, _ := strconv.ParseInt(r.URL.Query().Get("start_time"), 10, 64); st == ms("2026-08-01T00:00:00Z") {
+				return http.StatusTooManyRequests, nil, nil
+			}
+		}
+		return 0, nil, nil
+	}
+	o := horizon.DefaultOptions()
+	o.Attempts = 2
+	o.Backoff = time.Millisecond
+	srcs := []horizon.Source{}
+	for _, f := range []*testutil.HorizonFake{deep, shallow} {
+		src, _ := horizon.NewSource(f.URL, "", false)
+		srcs = append(srcs, src)
+	}
+	c := New(horizon.NewClient(srcs, o, quiet()), []config.Pair{pair}, res, "test", quiet())
+	plan, err := NewBackfill(c).Fetch(context.Background(), store.MemoryReader{}, now, store.FetchOptions{})
+	if err == nil {
+		t.Fatal("August must fail explicitly")
+	}
+	if !strings.Contains(err.Error(), "429") {
+		t.Fatalf("err: %v", err)
+	}
+	bp := plan.(*BackfillPlan).pairs[pair.ID]
+	if _, ok := bp.months["2026-08"]; ok {
+		t.Fatal("August must not be recorded as collected")
+	}
+	if _, ok := bp.months["2026-09"]; !ok || len(bp.months["2026-09"].records) != 1 {
+		t.Fatalf("September must be collected from the deep source despite the August failure: %+v", bp.months)
+	}
+	// The shallow source must never have been asked for months before its history.
+	for _, s := range shallow.Starts {
+		mo, _ := strconv.ParseInt(strings.Split(s, "|")[1], 10, 64)
+		if mo != 0 && mo < ms("2026-10-01T00:00:00Z") {
+			t.Fatalf("shallow source queried for an old month: %v", shallow.Starts)
+		}
+	}
+	files, err := plan.Build(store.MemoryReader{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := files[MonthPath(pair.ID, "2026-09")]; !ok {
+		t.Fatalf("successful months must be published: %v", keys(files))
+	}
+	if _, ok := files[MonthPath(pair.ID, "2026-08")]; ok {
+		t.Fatal("a failed month must not produce a file")
+	}
+	var meta Meta
+	_ = json.Unmarshal(files[MetaFile], &meta)
+	pi := meta.Backfill.Pairs[pair.ID]
+	if pi.Status != StatusError || !strings.Contains(pi.Error, "2026-08") || !strings.Contains(pi.Months["2026-08"].Error, "429") || pi.Months["2026-09"].Fetched != 1 {
+		t.Fatalf("backfill pair info: %+v", pi)
 	}
 }
