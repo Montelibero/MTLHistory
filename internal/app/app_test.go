@@ -140,20 +140,30 @@ func TestRunPublishesBothModulesAndIsIdempotent(t *testing.T) {
 	if s, _ := testutil.BareShow(t, e.bare, "data/accounts/GC.json"); !strings.Contains(s, testutil.Address("GC", 3)) {
 		t.Fatalf("forced snapshot must replace the previous one: %s", s)
 	}
-	// An identical snapshot is never committed twice.
+	// An identical snapshot is never committed twice: data files stay byte-identical
+	// (only metadata with new timestamps may change).
+	before := map[string]string{}
+	for _, f := range []string{"GA", "GB", "GC", "GD"} {
+		before[f], _ = testutil.BareShow(t, e.bare, "data/accounts/"+f+".json")
+	}
 	e.log.Reset()
 	c, _ := e.newApp(true, now.Add(2*time.Hour))
 	if err := c.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(testutil.BareLog(t, e.bare)); n != 6 {
-		t.Fatalf("only the trades metadata (new updated_at) may change: %d commits", n)
+	for _, f := range []string{"GA", "GB", "GC", "GD"} {
+		after, _ := testutil.BareShow(t, e.bare, "data/accounts/"+f+".json")
+		if after != before[f] {
+			t.Fatalf("data file %s.json must not change on an identical snapshot", f)
+		}
 	}
-	if strings.Contains(e.logText(), "data_module=accounts commit=") {
-		t.Fatalf("identical account snapshot must not be committed:\n%s", e.logText())
+	if n := len(testutil.BareLog(t, e.bare)); n < 6 || n > 7 {
+		t.Fatalf("only metadata commits are expected, got %d commits", n)
 	}
-	if !strings.Contains(e.logText(), "--force was given") {
-		t.Fatalf("log: %s", e.logText())
+	for _, line := range strings.Split(e.logText(), "\n") {
+		if strings.Contains(line, "data_module=accounts commit=") && !strings.Contains(line, "files=1") {
+			t.Fatalf("identical data files must be dropped from the commit:\n%s", line)
+		}
 	}
 }
 

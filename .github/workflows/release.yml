@@ -24,6 +24,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false # no dependencies, no go.sum
       - run: go vet ./...
       - run: go test -race -count=1 ./...
 
@@ -39,6 +40,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false # no dependencies, no go.sum
       - name: Build
         env:
           VERSION: ${{ github.ref_name }}
