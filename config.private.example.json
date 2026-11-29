@@ -1,0 +1,91 @@
+{
+  "horizons": [
+    "https://horizon.stellar.org",
+    "https://horizon.stellar.lobstr.co",
+    {
+      "url": "http://horizon.lan:8000",
+      "private": true,
+      "name": "office"
+    }
+  ],
+  "data_dir": "data",
+  "collector": "server-1",
+  "accounts": {
+    "assets": [
+      {
+        "code": "MTL",
+        "issuer": "GACKTN5DAZGWXRWB2WLM6OPBDHAMT6SJNGLJZPQMEZBUR4JUGBX2UK7V"
+      },
+      {
+        "code": "MTLRECT",
+        "issuer": "GACKTN5DAZGWXRWB2WLM6OPBDHAMT6SJNGLJZPQMEZBUR4JUGBX2UK7V"
+      },
+      {
+        "code": "EURMTL",
+        "issuer": "GACKTN5DAZGWXRWB2WLM6OPBDHAMT6SJNGLJZPQMEZBUR4JUGBX2UK7V"
+      },
+      {
+        "code": "MTLAP",
+        "issuer": "GCNVDZIHGX473FEI7IXCUAEXUJ4BGCKEMHF36VYP5EMS7PX2QBLAMTLA"
+      },
+      {
+        "code": "MTLAC",
+        "issuer": "GCNVDZIHGX473FEI7IXCUAEXUJ4BGCKEMHF36VYP5EMS7PX2QBLAMTLA"
+      }
+    ]
+  },
+  "trades": {
+    "resolution_minutes": 15,
+    "pairs": [
+      {
+        "id": "MTL-EURMTL",
+        "base": {
+          "code": "MTL",
+          "issuer": "GACKTN5DAZGWXRWB2WLM6OPBDHAMT6SJNGLJZPQMEZBUR4JUGBX2UK7V"
+        },
+        "counter": {
+          "code": "EURMTL",
+          "issuer": "GACKTN5DAZGWXRWB2WLM6OPBDHAMT6SJNGLJZPQMEZBUR4JUGBX2UK7V"
+        }
+      },
+      {
+        "id": "MTL-XLM",
+        "base": {
+          "code": "MTL",
+          "issuer": "GACKTN5DAZGWXRWB2WLM6OPBDHAMT6SJNGLJZPQMEZBUR4JUGBX2UK7V"
+        },
+        "counter": {
+          "type": "native"
+        }
+      },
+      {
+        "id": "MTLRECT-EURMTL",
+        "base": {
+          "code": "MTLRECT",
+          "issuer": "GACKTN5DAZGWXRWB2WLM6OPBDHAMT6SJNGLJZPQMEZBUR4JUGBX2UK7V"
+        },
+        "counter": {
+          "code": "EURMTL",
+          "issuer": "GACKTN5DAZGWXRWB2WLM6OPBDHAMT6SJNGLJZPQMEZBUR4JUGBX2UK7V"
+        }
+      },
+      {
+        "id": "MTLRECT-XLM",
+        "base": {
+          "code": "MTLRECT",
+          "issuer": "GACKTN5DAZGWXRWB2WLM6OPBDHAMT6SJNGLJZPQMEZBUR4JUGBX2UK7V"
+        },
+        "counter": {
+          "type": "native"
+        }
+      }
+    ]
+  },
+  "git": {
+    "repository": "https://github.com/Montelibero/MTLHistory.git",
+    "branch": "main",
+    "checkout_dir": ".",
+    "user_name": "MTL History",
+    "user_email": "mtlhistory@users.noreply.github.com"
+  }
+}

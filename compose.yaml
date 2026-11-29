@@ -1,0 +1,31 @@
+# Backup collector. One image for both servers; they differ only in schedule
+# and collector label:
+#   server #1: RUN_AT_UTC=01:00, COLLECTOR=server-1
+#   server #2: RUN_AT_UTC=02:00, COLLECTOR=server-2
+# GitHub Actions runs at 00:07 UTC. Every run checks the remote metadata first
+# and skips work that another collector has already published today.
+#
+#   cp config.private.example.json config.private.json   # edit horizons/assets
+#   GIT_TOKEN=ghp_... docker compose up -d               # or put GIT_TOKEN into .env
+
+services:
+  mtlhistory:
+    image: ghcr.io/montelibero/mtlhistory:v1.0.0
+    build:
+      context: .
+      args:
+        VERSION: v1.0.0
+    restart: unless-stopped
+    stop_grace_period: 180s
+    environment:
+      RUN_AT_UTC: "01:00"
+      COLLECTOR: server-1
+      GIT_REPOSITORY: https://github.com/Montelibero/MTLHistory.git
+      GIT_TOKEN: ${GIT_TOKEN:?set GIT_TOKEN in the environment or in .env}
+      GIT_USER: x-access-token
+    volumes:
+      - mtlhistory-data:/var/lib/mtlhistory
+      - ./config.private.json:/etc/mtlhistory/config.json:ro
+
+volumes:
+  mtlhistory-data:

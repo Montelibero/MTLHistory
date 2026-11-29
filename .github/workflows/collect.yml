@@ -1,0 +1,58 @@
+name: collect
+
+# Daily collection at 00:07 UTC (not exactly on the hour). Downloads the
+# pinned release binary, verifies its checksum and runs "mtlhistory run".
+# No Go toolchain is involved. Concurrent runs are queued, never cancelled.
+
+on:
+  schedule:
+    - cron: "7 0 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  # Bump after publishing a new release.
+  MTLHISTORY_VERSION: v1.0.0
+  GIT_CHECKOUT_DIR: ${{ github.workspace }}
+  DATA_DIR: ${{ github.workspace }}/data
+  GIT_REPOSITORY: https://github.com/${{ github.repository }}.git
+  CONFIG_PATH: ${{ github.workspace }}/config.json
+  GIT_USER: x-access-token
+  GIT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download the pinned binary and verify its checksum
+        run: |
+          set -euo pipefail
+          base="https://github.com/${{ github.repository }}/releases/download/${MTLHISTORY_VERSION}"
+          curl -fsSL -o mtlhistory.tar.gz "${base}/mtlhistory_${MTLHISTORY_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o SHA256SUMS "${base}/SHA256SUMS"
+          sha256sum --ignore-missing -c SHA256SUMS
+          tar -xzf mtlhistory.tar.gz mtlhistory
+          chmod +x mtlhistory
+          ./mtlhistory version
+
+      - name: Run
+        run: ./mtlhistory run
+
+      - name: Show published metadata
+        if: always()
+        run: |
+          git fetch -q origin "$GITHUB_REF_NAME" || true
+          git show "FETCH_HEAD:data/accounts/meta.json" || true
+          git show "FETCH_HEAD:data/trades/meta.json" || true

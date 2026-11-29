@@ -1,0 +1,16 @@
+# staging area of the collectors (never published)
+data/**/.tmp/
+/checkout/
+
+# external private configuration and secrets are never committed
+config.private.json
+config.local.json
+*.private.json
+*.local.json
+.env
+
+# local builds
+/dist/
+/mtlhistory
+*.tar.gz
+SHA256SUMS
