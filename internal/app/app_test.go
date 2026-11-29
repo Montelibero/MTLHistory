@@ -472,3 +472,44 @@ func TestSecretsNeverReachLogs(t *testing.T) {
 		t.Fatal("no account snapshot must be published")
 	}
 }
+
+func TestTradesBackfillPublishesHistory(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	a, _ := e.newApp(false, now)
+	if err := a.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// The source has older months than the daily window; the backfill must add them.
+	for _, ts := range []int64{ms("2025-10-18T05:15:00Z"), ms("2025-12-24T12:30:00Z")} {
+		e.hz.Aggregations["MTL/EURMTL"] = append(e.hz.Aggregations["MTL/EURMTL"], testutil.Agg{TS: ts, Raw: testutil.AggJSON(ts, 1, "1.5", "")})
+	}
+	b, _ := e.newApp(false, now.Add(time.Hour))
+	if err := b.TradesBackfill(ctx); err != nil {
+		t.Fatalf("backfill: %v\n%s", err, e.logText())
+	}
+	if l := testutil.BareLog(t, e.bare); len(l) != 4 || l[0] != "trades: backfill 2025-10..2026-11" {
+		t.Fatalf("log: %v", l)
+	}
+	if s, ok := testutil.BareShow(t, e.bare, "data/trades/MTL-EURMTL/15m/2025-10.json"); !ok || !strings.Contains(s, fmtInt(ms("2025-10-18T05:15:00Z"))) {
+		t.Fatalf("2025-10 must be imported: %q %v", s, ok)
+	}
+	if s, _ := testutil.BareShow(t, e.bare, "data/trades/meta.json"); !strings.Contains(s, `"backfill":{`) || !strings.Contains(s, `"date":"2026-11-29"`) || !strings.Contains(s, `"first_timestamp":"2025-10-18T05:15:00Z"`) {
+		t.Fatalf("meta: %s", s)
+	}
+	// The October file from the daily run is unchanged (same single record).
+	if s, _ := testutil.BareShow(t, e.bare, "data/trades/MTL-EURMTL/15m/2026-10.json"); strings.Count(s, `"timestamp"`) != 1 {
+		t.Fatalf("october: %s", s)
+	}
+	if s, ok := testutil.BareShow(t, e.bare, "data/trades/MTL-EURMTL/15m/2025-12.json"); !ok || !strings.Contains(s, fmtInt(ms("2025-12-24T12:30:00Z"))) {
+		t.Fatalf("2025-12 must be imported: %q", s)
+	}
+	// Second backfill: no data file changes, only the metadata.
+	c, _ := e.newApp(false, now.Add(2*time.Hour))
+	if err := c.TradesBackfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l := testutil.BareLog(t, e.bare); len(l) != 5 || l[0] != "trades: backfill 2025-10..2026-11" {
+		t.Fatalf("second backfill must commit metadata only: %v", l)
+	}
+}

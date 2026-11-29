@@ -192,8 +192,10 @@ func (h *HorizonFake) serveAggregations(w http.ResponseWriter, r *http.Request) 
 	if h.IgnoreStartTime && len(h.Starts) > 1 {
 		start = 0
 	}
+	sorted := append([]Agg(nil), h.Aggregations[key]...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].TS < sorted[j].TS })
 	var page []string
-	for _, a := range h.Aggregations[key] {
+	for _, a := range sorted {
 		if a.TS >= start && a.TS < end {
 			page = append(page, a.Raw)
 		}

@@ -31,6 +31,8 @@ Commands:
   accounts   Collect the daily account snapshot into data_dir (no git)
   trades     Update monthly trade aggregation files in data_dir (no git)
   run        Sync git, check freshness, collect and publish both modules
+  trades-backfill  Import the whole available history of every pair into the
+             monthly files and publish it as one commit (idempotent)
   daemon     Run "run" daily at --at (UTC) with bounded retries
   smoke      Check Horizon sources, pagination and formats; writes nothing
   version    Print version
@@ -109,7 +111,7 @@ func run() int {
 		sub.StringVar(&f.at, "at", f.at, "daily run time HH:MM in UTC (RUN_AT_UTC)")
 		sub.DurationVar(&f.retryAfter, "retry-after", f.retryAfter, "delay before retrying a failed run")
 		sub.IntVar(&f.maxRetries, "max-retries", f.maxRetries, "retries per day after a failed run")
-	case "accounts", "trades", "run", "smoke":
+	case "accounts", "trades", "run", "smoke", "trades-backfill":
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", cmd)
 		global.Usage()
@@ -163,6 +165,8 @@ func run() int {
 		err = a.Accounts(ctx)
 	case "trades":
 		err = a.Trades(ctx)
+	case "trades-backfill":
+		err = a.TradesBackfill(ctx)
 	case "run":
 		err = a.Run(ctx)
 	case "smoke":

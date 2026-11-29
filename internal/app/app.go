@@ -175,12 +175,9 @@ func (a *App) Trades(ctx context.Context) error {
 func (a *App) Run(ctx context.Context) error {
 	started := a.now()
 	a.log.Info("run started", "date", started.Format("2006-01-02"), "force", a.force)
-	repo, err := gitrepo.Open(ctx, a.gitConfig(), os.Getenv(config.EnvGitToken), os.Getenv(config.EnvGitUser), a.log)
+	repo, err := a.openRepo(ctx)
 	if err != nil {
 		return err
-	}
-	if err := repo.Fetch(ctx); err != nil {
-		return fmt.Errorf("git fetch: %w", err)
 	}
 	client := a.newClient()
 	var errs []error
@@ -196,6 +193,51 @@ func (a *App) Run(ctx context.Context) error {
 	st := client.Stats()
 	a.log.Info("run finished", "duration", a.since(started), "requests", st.Requests, "retries", st.Retries, "pages", st.Pages, "source_switches", st.Switches, "sources_used", st.Used)
 	return errors.Join(errs...)
+}
+
+// openRepo opens the configured checkout and fetches the remote branch.
+func (a *App) openRepo(ctx context.Context) (*gitrepo.Repo, error) {
+	repo, err := gitrepo.Open(ctx, a.gitConfig(), os.Getenv(config.EnvGitToken), os.Getenv(config.EnvGitUser), a.log)
+	if err != nil {
+		return nil, err
+	}
+	if err := repo.Fetch(ctx); err != nil {
+		return nil, fmt.Errorf("git fetch: %w", err)
+	}
+	return repo, nil
+}
+
+// TradesBackfill imports the whole available history of every configured
+// pair into the monthly files (same format, merged by timestamp) and
+// publishes it as one "trades: backfill" commit. Idempotent: re-running it
+// only adds what is missing.
+func (a *App) TradesBackfill(ctx context.Context) error {
+	if !a.cfg.TradesEnabled() {
+		a.log.Info("trades module disabled by configuration, nothing to backfill")
+		return nil
+	}
+	started := a.now()
+	a.log.Info("backfill started", "pairs", len(a.cfg.Trades.Pairs))
+	var st store.Committer
+	if a.cfg.Git.Repository == "" {
+		a.log.Warn("git.repository is not configured: writing into data_dir without publishing")
+		st = store.NewLocalStore(a.cfg.DataDir, a.cfg.Limits, a.log)
+	} else {
+		repo, err := a.openRepo(ctx)
+		if err != nil {
+			return err
+		}
+		st = repo
+	}
+	client := a.newClient()
+	col := trades.New(client, a.cfg.Trades.Pairs, a.cfg.Resolution(), a.cfg.Collector, a.log)
+	err := a.runModule(ctx, trades.NewBackfill(col), st)
+	stt := client.Stats()
+	a.log.Info("backfill finished", "duration", a.since(started), "requests", stt.Requests, "retries", stt.Retries, "pages", stt.Pages, "source_switches", stt.Switches, "sources_used", stt.Used)
+	if err != nil {
+		return fmt.Errorf("trades-backfill: %w", err)
+	}
+	return nil
 }
 
 // Daemon runs Run once per UTC day at the scheduled time and retries failed

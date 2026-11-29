@@ -71,6 +71,27 @@ type Meta struct {
 	Window            *MetaWindow           `json:"window,omitempty"`
 	Collector         string                `json:"collector"`
 	Pairs             map[string]PairStatus `json:"pairs"`
+	// Backfill describes the last historical backfill (see Backfill); it is
+	// preserved by the daily runs.
+	Backfill *BackfillInfo `json:"backfill,omitempty"`
+}
+
+// BackfillInfo is the backfill section of the metadata.
+type BackfillInfo struct {
+	UpdatedAt string                      `json:"updated_at"`
+	From      string                      `json:"from"` // first month covered, YYYY-MM
+	To        string                      `json:"to"`   // last month covered, YYYY-MM
+	Collector string                      `json:"collector"`
+	Pairs     map[string]BackfillPairInfo `json:"pairs"`
+}
+
+// BackfillPairInfo is the backfill outcome of one pair.
+type BackfillPairInfo struct {
+	Status         string                 `json:"status"`
+	FirstTimestamp string                 `json:"first_timestamp,omitempty"` // earliest aggregation seen on any source
+	Source         string                 `json:"source,omitempty"`          // label of the source that reported it
+	Months         map[string]MonthStatus `json:"months,omitempty"`
+	Error          string                 `json:"error,omitempty"`
 }
 
 // MetaWindow is the coverage of the last run.
@@ -237,26 +258,44 @@ func (s *monthSink) Add(records []json.RawMessage) error {
 func (c *Collector) fetchPair(ctx context.Context, p config.Pair, windows []Window) PairResult {
 	r := PairResult{Pair: p, Months: map[string]*monthSink{}}
 	for _, w := range windows {
-		params := url.Values{}
-		p.Base.SetParams("base", params)
-		p.Counter.SetParams("counter", params)
-		params.Set("resolution", strconv.FormatInt(c.resolution.Milliseconds(), 10))
-		params.Set("start_time", w.StartMS())
-		params.Set("end_time", w.EndMS())
-		sink := &monthSink{window: w, resMS: c.resolution.Milliseconds(), records: map[int64][]byte{}, log: c.log}
-		req := horizon.Request{Path: "/trade_aggregations", Params: params, Pager: horizon.NewStartTimePager(c.resolution, w.End)}
-		if err := c.client.FetchAll(ctx, req, sink); err != nil {
+		sink, err := c.fetchWindow(ctx, p, w)
+		if err != nil {
 			r.Err = fmt.Errorf("pair %s month %s: %w", p.ID, w.Month, err)
 			return r
 		}
-		if sink.dropped > 0 || sink.unaligned > 0 {
-			c.log.Warn("trade aggregations outside the requested window or unaligned were ignored",
-				"pair", p.ID, "month", w.Month, "dropped", sink.dropped, "unaligned", sink.unaligned)
-		}
-		c.log.Info("month collected", "pair", p.ID, "month", w.Month, "aggregations", len(sink.records), "range", w.Start.Format(time.RFC3339)+".."+w.End.Format(time.RFC3339))
+		c.logWindowResult(p, w, sink)
 		r.Months[w.Month] = sink
 	}
 	return r
+}
+
+// pairParams builds the trade_aggregations query for a pair and window.
+func (c *Collector) pairParams(p config.Pair, w Window) url.Values {
+	params := url.Values{}
+	p.Base.SetParams("base", params)
+	p.Counter.SetParams("counter", params)
+	params.Set("resolution", strconv.FormatInt(c.resolution.Milliseconds(), 10))
+	params.Set("start_time", w.StartMS())
+	params.Set("end_time", w.EndMS())
+	return params
+}
+
+func (c *Collector) logWindowResult(p config.Pair, w Window, sink *monthSink) {
+	if sink.dropped > 0 || sink.unaligned > 0 {
+		c.log.Warn("trade aggregations outside the requested window or unaligned were ignored",
+			"pair", p.ID, "month", w.Month, "dropped", sink.dropped, "unaligned", sink.unaligned)
+	}
+	c.log.Info("month collected", "pair", p.ID, "month", w.Month, "aggregations", len(sink.records), "range", w.Start.Format(time.RFC3339)+".."+w.End.Format(time.RFC3339))
+}
+
+// fetchWindow downloads one [start,end) window of a pair with failover.
+func (c *Collector) fetchWindow(ctx context.Context, p config.Pair, w Window) (*monthSink, error) {
+	sink := &monthSink{window: w, resMS: c.resolution.Milliseconds(), records: map[int64][]byte{}, log: c.log}
+	req := horizon.Request{Path: "/trade_aggregations", Params: c.pairParams(p, w), Pager: horizon.NewStartTimePager(c.resolution, w.End)}
+	if err := c.client.FetchAll(ctx, req, sink); err != nil {
+		return nil, fmt.Errorf("pair %s month %s: %w", p.ID, w.Month, err)
+	}
+	return sink, nil
 }
 
 // PairResult is the fetched data of one pair.
