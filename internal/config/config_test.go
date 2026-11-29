@@ -213,6 +213,21 @@ func TestDefaultConfigPath(t *testing.T) {
 	}
 }
 
+func TestNormalizeRepoURL(t *testing.T) {
+	same := "https://github.com/Montelibero/MTLHistory"
+	for _, v := range []string{"https://github.com/Montelibero/MTLHistory.git", "https://GitHub.com/Montelibero/MTLHistory/", "HTTPS://github.com/Montelibero/MTLHistory", "https://x-access-token:tok@github.com/Montelibero/MTLHistory.git?x=1", "/tmp/local/repo.git", "/tmp/local/repo"} {
+		if got := NormalizeRepoURL(v); got != same && !strings.HasPrefix(v, "/tmp") {
+			t.Fatalf("%s: got %s", v, got)
+		}
+	}
+	if NormalizeRepoURL("/tmp/local/repo.git") != NormalizeRepoURL("/tmp/local/repo") {
+		t.Fatal("local paths must compare equal")
+	}
+	if NormalizeRepoURL("https://github.com/O/Other") == same {
+		t.Fatal("different repos must differ")
+	}
+}
+
 func TestSanitizeURL(t *testing.T) {
 	if s := SanitizeURL("https://user:secret@github.com/o/r.git?x=1#f"); s != "https://github.com/o/r.git" {
 		t.Fatalf("got %s", s)

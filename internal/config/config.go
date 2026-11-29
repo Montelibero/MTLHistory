@@ -372,7 +372,8 @@ func DefaultConfigPath(getenv func(string) string) string {
 	return filepath.Join(filepath.Dir(exe), "config.json")
 }
 
-// SanitizeURL strips user info from a URL for safe logging.
+// SanitizeURL strips user info, query and fragment from a URL for safe
+// logging.
 func SanitizeURL(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
@@ -381,5 +382,28 @@ func SanitizeURL(raw string) string {
 	u.User = nil
 	u.RawQuery = ""
 	u.Fragment = ""
+	return strings.TrimRight(u.String(), "/")
+}
+
+// NormalizeRepoURL canonicalises a repository URL for comparison: lower-case
+// scheme and host, no credentials, query or fragment, no trailing slash or
+// ".git" suffix ("https://github.com/O/R" and "https://GitHub.com/O/R.git/"
+// compare equal).
+func NormalizeRepoURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return strings.TrimSuffix(strings.TrimRight(raw, "/"), ".git")
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	u.User = nil
+	u.RawQuery = ""
+	u.Fragment = ""
+	p := strings.TrimRight(u.Path, "/")
+	if strings.HasSuffix(strings.ToLower(p), ".git") {
+		p = p[:len(p)-4]
+	}
+	u.Path = p
 	return strings.TrimRight(u.String(), "/")
 }

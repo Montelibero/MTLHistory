@@ -119,7 +119,7 @@ func (r *Repo) verifyExisting(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("checkout %s has no origin remote: %w", r.cfg.CheckoutDir, err)
 	}
-	if config.SanitizeURL(remote) != config.SanitizeURL(r.cfg.Repository) {
+	if config.NormalizeRepoURL(remote) != config.NormalizeRepoURL(r.cfg.Repository) {
 		return fmt.Errorf("checkout %s has origin %s but git.repository is %s", r.cfg.CheckoutDir, config.SanitizeURL(remote), config.SanitizeURL(r.cfg.Repository))
 	}
 	return nil
