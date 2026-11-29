@@ -55,7 +55,8 @@ jobs:
               -X github.com/Montelibero/MTLHistory/internal/version.Commit=$COMMIT \
               -X github.com/Montelibero/MTLHistory/internal/version.Date=$DATE" \
             -o mtlhistory ./cmd/mtlhistory
-          ./mtlhistory version
+          file mtlhistory
+          if [ "$GOARCH" = "amd64" ]; then ./mtlhistory version; fi
           tar -czf "mtlhistory_${VERSION}_linux_${GOARCH}.tar.gz" mtlhistory README.md config.json
       - uses: actions/upload-artifact@v4
         with:
