@@ -40,10 +40,11 @@ jobs:
         run: |
           set -euo pipefail
           base="https://github.com/${{ github.repository }}/releases/download/${MTLHISTORY_VERSION}"
-          curl -fsSL -o mtlhistory.tar.gz "${base}/mtlhistory_${MTLHISTORY_VERSION}_linux_amd64.tar.gz"
+          archive="mtlhistory_${MTLHISTORY_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "${archive}" "${base}/${archive}"
           curl -fsSL -o SHA256SUMS "${base}/SHA256SUMS"
           sha256sum --ignore-missing -c SHA256SUMS
-          tar -xzf mtlhistory.tar.gz mtlhistory
+          tar -xzf "${archive}" mtlhistory
           chmod +x mtlhistory
           ./mtlhistory version
 
