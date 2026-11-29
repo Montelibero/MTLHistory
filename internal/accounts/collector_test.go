@@ -92,7 +92,7 @@ func TestCollectDedupSortPartitions(t *testing.T) {
 	if meta.Date != "2026-11-29" && meta.Date != time.Now().UTC().Format("2006-01-02") {
 		t.Fatalf("meta date %s", meta.Date)
 	}
-	if meta.AccountsCount != 4 || meta.Duplicates != 1 || meta.Sections["GA"].Count != 1 || meta.Sections["GD"].Count != 1 || meta.Sections["GB"].Bytes != len(files["accounts/GB.json"]) || meta.Collector != "test" || len(meta.Assets) != 2 {
+	if meta.AccountsCount != 4 || meta.Duplicates != 1 || meta.HorizonRequest != 5 /* root + MTL: 2 pages + MTLRECT: 2 records fill a page, so 2 pages */ || meta.Sections["GA"].Count != 1 || meta.Sections["GD"].Count != 1 || meta.Sections["GB"].Bytes != len(files["accounts/GB.json"]) || meta.Collector != "test" || len(meta.Assets) != 2 {
 		t.Fatalf("meta: %+v", meta)
 	}
 	if plan.Message() != "accounts: snapshot "+meta.Date || plan.Module() != "accounts" {

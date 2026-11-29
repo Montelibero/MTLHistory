@@ -114,7 +114,7 @@ func (c *Collector) Fetch(ctx context.Context, read store.Reader, now time.Time,
 		union.absorb(s)
 		c.log.Info("asset collected", "asset", a.Short(), "accounts", len(s.records), "total", len(union.records), "duplicates", union.duplicates)
 	}
-	plan, err := c.build(started, union, now)
+	plan, err := c.build(started, union, now, c.client.Stats())
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ type Plan struct {
 	Stats       horizon.Stats
 }
 
-func (c *Collector) build(started time.Time, s *sink, now time.Time) (*Plan, error) {
+func (c *Collector) build(started time.Time, s *sink, now time.Time, stats horizon.Stats) (*Plan, error) {
 	known := map[string]bool{}
 	for _, p := range Prefixes {
 		known[p] = true
@@ -215,6 +215,10 @@ func (c *Collector) build(started time.Time, s *sink, now time.Time) (*Plan, err
 		Assets:     c.assets,
 		Sections:   map[string]Section{},
 		Duplicates: s.duplicates,
+		// Counters of the shared client at the end of the collection (the
+		// accounts module runs first, so these are its own requests).
+		HorizonRequest: stats.Requests,
+		HorizonRetries: stats.Retries,
 	}
 	for _, p := range Prefixes {
 		size := 3
@@ -269,7 +273,7 @@ func (c *Collector) build(started time.Time, s *sink, now time.Time) (*Plan, err
 		CompletedAt: time.Now().UTC(),
 		Files:       files,
 		Meta:        meta,
-		Stats:       c.client.Stats(),
+		Stats:       stats,
 	}, nil
 }
 
