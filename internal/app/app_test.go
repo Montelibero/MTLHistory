@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -511,5 +512,50 @@ func TestTradesBackfillPublishesHistory(t *testing.T) {
 	}
 	if l := testutil.BareLog(t, e.bare); len(l) != 5 || l[0] != "trades: backfill 2025-10..2026-11" {
 		t.Fatalf("second backfill must commit metadata only: %v", l)
+	}
+}
+
+func TestTradesImportPublishes(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	a, _ := e.newApp(false, now)
+	if err := a.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// An export with one older month and one bucket overlapping the daily data.
+	rows := fmt.Sprintf(`[{"pair":"MTL-EURMTL","bucket":"%d","trade_count":"2","base_volume":"100","counter_volume":"700","open_n":"7","open_d":"1","high_n":"7","high_d":"1","low_n":"7","low_d":"1","close_n":"7","close_d":"1"},{"pair":"MTL-EURMTL","bucket":"%d","trade_count":"9","base_volume":"900","counter_volume":"6300","open_n":"7","open_d":"1","high_n":"7","high_d":"1","low_n":"7","low_d":"1","close_n":"7","close_d":"1"}]`,
+		ms("2024-05-10T10:00:00Z"), ms("2026-10-05T10:00:00Z"))
+	path := filepath.Join(t.TempDir(), "rows.json")
+	if err := os.WriteFile(path, []byte(rows), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := e.newApp(false, now.Add(time.Hour))
+	if err := b.TradesImport(ctx, path, "test-source"); err != nil {
+		t.Fatalf("import: %v\n%s", err, e.logText())
+	}
+	if l := testutil.BareLog(t, e.bare); len(l) != 4 || l[0] != "trades: import test-source 2024-05..2026-10" {
+		t.Fatalf("log: %v", l)
+	}
+	if s, ok := testutil.BareShow(t, e.bare, "data/trades/MTL-EURMTL/15m/2024-05.json"); !ok || !strings.Contains(s, `"trade_count":"2"`) {
+		t.Fatalf("2024-05 must be imported: %q %v", s, ok)
+	}
+	oct, _ := testutil.BareShow(t, e.bare, "data/trades/MTL-EURMTL/15m/2026-10.json")
+	if strings.Count(oct, `"timestamp"`) != 1 || !strings.Contains(oct, `"trade_count":"9"`) {
+		t.Fatalf("overlapping bucket must replace the Horizon one: %s", oct)
+	}
+	if s, _ := testutil.BareShow(t, e.bare, "data/trades/meta.json"); !strings.Contains(s, `"imports":{"test-source":{`) || !strings.Contains(s, `"date":"2026-11-29"`) {
+		t.Fatalf("meta: %s", s)
+	}
+	// Re-import is a no-op for data files.
+	c, _ := e.newApp(false, now.Add(2*time.Hour))
+	if err := c.TradesImport(ctx, path, "test-source"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(testutil.BareLog(t, e.bare)); n != 5 {
+		t.Fatalf("re-import must change metadata only: %d commits", n)
+	}
+	stat := testutil.Git(t, e.bare, "--git-dir="+e.bare, "show", "--stat", "--format=", "main")
+	if strings.Contains(stat, ".json |") && strings.Contains(stat, "15m/") {
+		t.Fatalf("no data file may change on re-import: %s", stat)
 	}
 }

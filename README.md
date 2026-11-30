@@ -117,6 +117,9 @@ mtlhistory [--config PATH] [--force] [--log-level L] [--log-format F] <command>
   (`status: error`, успешные месяцы публикуются), повторный запуск дозаполняет пробелы.
   Запускается один раз при добавлении пары в конфиг (в CI — `workflow_dispatch` `collect.yml`
   с командой `trades-backfill`) и не заменяет ежедневный run.
+- `trades-import --file rows.json [--source hubble]` — вливает экспорт агрегатов из внешнего
+  источника (см. ниже Hubble) в те же месячные файлы по `timestamp`, идентично backfill, и публикует
+  коммитом `trades: import <source> <from>..<to>`; результат — в `meta.imports[<source>]`.
 - `--force` относится только к сбору за текущие сутки, никогда к git push.
 - Коды выхода: 0 — успех (включая пропуск по свежести), 1 — ошибка сбора/публикации или прерывание
   во время run, 2 — использование/конфигурация.
@@ -249,6 +252,25 @@ go run ./cmd/mtlhistory accounts --config config.json     # локальная �
 `smoke` проверяет доступность источников и принадлежность публичной сети, первую страницу
 `/accounts` для каждого актива, полную выкачку агрегаций текущего месяца для каждой пары и выводит
 размеры, время и пиковую память.
+
+### История до Horizon: Hubble (BigQuery)
+
+SDF Horizon хранит историю только с ledger 59 434 561 (2025-10-18 07:17 UTC) — `history_elder_ledger`;
+более старые сделки пар есть в публичном датасете SDF **Hubble** (`crypto-stellar.crypto_stellar`,
+проект `crypto-stellar`, таблица `history_trades`, 3 млрд строк, обновляется ежедневно). Запрос
+`docs/hubble_trades_15m.sql` воспроизводит агрегацию Horizon 30 байт-в-бакет (проверено на
+пересечении 2025-10-18..2026-11: MTLRECT-EURMTL 4351/4351, MTL-EURMTL 11561/11565, расхождения —
+только представление равных цен, учтено в запросе). Чтение ~5 ГБ на 4 года по двум парам — в
+пределах бесплатного 1 ТБ/мес BigQuery.
+
+```sh
+gcloud auth login && gcloud config set project <PROJECT_ID>      # любой GCP-проект, карта не нужна
+bq query --use_legacy_sql=false --format=json --max_rows=1000000 "$(cat docs/hubble_trades_15m.sql)" > rows.json
+./mtlhistory trades-import --file rows.json --source hubble      # merge по timestamp, один коммит
+```
+
+Импортировано 2026-11-30: MTL-EURMTL с 2021-07-03, MTLRECT-EURMTL с 2023-01-02 (пары с XLM до
+2025-10-18 сделок не имели). Формула и тай-брейки — в комментарии к SQL-файлу.
 
 ### Замеры на реальном Horizon (2026-11-29, конфиг из `config.json`)
 

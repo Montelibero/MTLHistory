@@ -99,7 +99,7 @@ func (a *App) gitConfig() gitrepo.Config {
 func (a *App) modules(client *horizon.Client) []store.Module {
 	var mods []store.Module
 	if a.cfg.AccountsEnabled() {
-		mods = append(mods, accounts.New(client, a.cfg.Accounts.Assets, a.cfg.Collector, a.log))
+		mods = append(mods, a.accountCollector(client))
 	} else {
 		a.log.Info("accounts module disabled by configuration")
 	}
@@ -109,6 +109,12 @@ func (a *App) modules(client *horizon.Client) []store.Module {
 		a.log.Info("trades module disabled by configuration")
 	}
 	return mods
+}
+
+func (a *App) accountCollector(client *horizon.Client) *accounts.Collector {
+	c := accounts.New(client, a.cfg.Accounts.Assets, a.cfg.Collector, a.log)
+	c.SetClock(a.now)
+	return c
 }
 
 // runModule executes one module against a committer.
@@ -159,7 +165,7 @@ func (a *App) since(t time.Time) time.Duration { return a.now().Sub(t).Round(tim
 func (a *App) Accounts(ctx context.Context) error {
 	client := a.newClient()
 	st := store.NewLocalStore(a.cfg.DataDir, a.cfg.Limits, a.log)
-	return a.runModule(ctx, accounts.New(client, a.cfg.Accounts.Assets, a.cfg.Collector, a.log), st)
+	return a.runModule(ctx, a.accountCollector(client), st)
 }
 
 // Trades prepares the monthly trade files in data_dir without git.
@@ -237,6 +243,49 @@ func (a *App) TradesBackfill(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("trades-backfill: %w", err)
 	}
+	return nil
+}
+
+// TradesImport merges an export of aggregation buckets (see
+// trades.ParseImport) into the monthly files and publishes it as one commit.
+func (a *App) TradesImport(ctx context.Context, path, source string) error {
+	if !a.cfg.TradesEnabled() {
+		return errors.New("trades module disabled by configuration")
+	}
+	if source == "" {
+		source = "hubble"
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	rows, err := trades.ParseImport(data)
+	if err != nil {
+		return err
+	}
+	started := a.now()
+	a.log.Info("import started", "file", path, "source", source, "rows", len(rows))
+	var st store.Committer
+	if a.cfg.Git.Repository == "" {
+		a.log.Warn("git.repository is not configured: writing into data_dir without publishing")
+		st = store.NewLocalStore(a.cfg.DataDir, a.cfg.Limits, a.log)
+	} else {
+		repo, err := a.openRepo(ctx)
+		if err != nil {
+			return err
+		}
+		st = repo
+	}
+	client := a.newClient()
+	col := trades.New(client, a.cfg.Trades.Pairs, a.cfg.Resolution(), a.cfg.Collector, a.log)
+	mod, err := trades.NewImport(col, rows, source, a.log)
+	if err != nil {
+		return err
+	}
+	if err := a.runModule(ctx, mod, st); err != nil {
+		return fmt.Errorf("trades-import: %w", err)
+	}
+	a.log.Info("import finished", "duration", a.since(started))
 	return nil
 }
 

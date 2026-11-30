@@ -59,12 +59,18 @@ type Collector struct {
 	assets    []asset.Asset
 	collector string
 	log       *slog.Logger
+	now       func() time.Time // wall clock used for started_at/completed_at and the snapshot date
 }
 
 // New creates a collector.
 func New(client *horizon.Client, assets []asset.Asset, collector string, log *slog.Logger) *Collector {
-	return &Collector{client: client, assets: assets, collector: collector, log: log.With("module", "accounts")}
+	return &Collector{client: client, assets: assets, collector: collector, log: log.With("module", "accounts"), now: func() time.Time { return time.Now().UTC() }}
 }
+
+// SetClock overrides the wall clock (tests).
+func (c *Collector) SetClock(now func() time.Time) { c.now = now }
+
+func (c *Collector) timestamp() string { return c.now().UTC().Format(time.RFC3339) }
 
 // Name implements store.Module.
 func (c *Collector) Name() string { return Dir }
@@ -100,7 +106,7 @@ func (c *Collector) Fresh(read store.Reader, now time.Time) (bool, string, error
 
 // Fetch implements store.Module.
 func (c *Collector) Fetch(ctx context.Context, read store.Reader, now time.Time, _ store.FetchOptions) (store.Plan, error) {
-	started := time.Now().UTC()
+	started := c.now().UTC()
 	union := &sink{records: map[string][]byte{}, log: c.log}
 	for _, a := range c.assets {
 		// Every asset is downloaded into its own sink so that a source switch
@@ -258,7 +264,7 @@ func (c *Collector) build(started time.Time, s *sink, now time.Time, stats horiz
 		c.log.Info("section prepared", "file", Dir+"/"+name, "accounts", count, "bytes", len(content))
 	}
 	meta.Date = UTCDate(started)
-	meta.CompletedAt = time.Now().UTC().Format(time.RFC3339)
+	meta.CompletedAt = c.timestamp()
 	metaBytes, err := jsoncanon.EncodeLine(meta)
 	if err != nil {
 		return nil, err
@@ -270,7 +276,7 @@ func (c *Collector) build(started time.Time, s *sink, now time.Time, stats horiz
 		now:         now,
 		Date:        meta.Date,
 		StartedAt:   started,
-		CompletedAt: time.Now().UTC(),
+		CompletedAt: c.now().UTC(),
 		Files:       files,
 		Meta:        meta,
 		Stats:       stats,

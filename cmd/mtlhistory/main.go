@@ -33,6 +33,9 @@ Commands:
   run        Sync git, check freshness, collect and publish both modules
   trades-backfill  Import the whole available history of every pair into the
              monthly files and publish it as one commit (idempotent)
+  trades-import --file ROWS.json [--source NAME]
+             Merge an export of aggregation buckets (BigQuery/Hubble query
+             reproducing Horizon) into the monthly files and publish it
   daemon     Run "run" daily at --at (UTC) with bounded retries
   smoke      Check Horizon sources, pagination and formats; writes nothing
   version    Print version
@@ -46,13 +49,15 @@ func main() {
 }
 
 type flags struct {
-	configPath string
-	force      bool
-	logLevel   string
-	logFormat  string
-	at         string
-	retryAfter time.Duration
-	maxRetries int
+	configPath   string
+	force        bool
+	logLevel     string
+	logFormat    string
+	at           string
+	retryAfter   time.Duration
+	maxRetries   int
+	importFile   string
+	importSource string
 }
 
 func register(fs *flag.FlagSet, f *flags) {
@@ -60,6 +65,8 @@ func register(fs *flag.FlagSet, f *flags) {
 	fs.BoolVar(&f.force, "force", f.force, "collect again even if today's result exists (never affects git push)")
 	fs.StringVar(&f.logLevel, "log-level", f.logLevel, "log level: debug, info, warn or error (LOG_LEVEL)")
 	fs.StringVar(&f.logFormat, "log-format", f.logFormat, "log format: text or json (LOG_FORMAT)")
+	fs.StringVar(&f.importFile, "file", "", "trades-import: JSON export of aggregation buckets (bq query --format=json)")
+	fs.StringVar(&f.importSource, "source", "hubble", "trades-import: source name recorded in meta.imports")
 }
 
 func run() int {
@@ -111,7 +118,7 @@ func run() int {
 		sub.StringVar(&f.at, "at", f.at, "daily run time HH:MM in UTC (RUN_AT_UTC)")
 		sub.DurationVar(&f.retryAfter, "retry-after", f.retryAfter, "delay before retrying a failed run")
 		sub.IntVar(&f.maxRetries, "max-retries", f.maxRetries, "retries per day after a failed run")
-	case "accounts", "trades", "run", "smoke", "trades-backfill":
+	case "accounts", "trades", "run", "smoke", "trades-backfill", "trades-import":
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", cmd)
 		global.Usage()
@@ -167,6 +174,12 @@ func run() int {
 		err = a.Trades(ctx)
 	case "trades-backfill":
 		err = a.TradesBackfill(ctx)
+	case "trades-import":
+		if f.importFile == "" {
+			fmt.Fprintln(os.Stderr, "trades-import requires --file")
+			return 2
+		}
+		err = a.TradesImport(ctx, f.importFile, f.importSource)
 	case "run":
 		err = a.Run(ctx)
 	case "smoke":

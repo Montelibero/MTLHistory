@@ -74,6 +74,9 @@ type Meta struct {
 	// Backfill describes the last historical backfill (see Backfill); it is
 	// preserved by the daily runs.
 	Backfill *BackfillInfo `json:"backfill,omitempty"`
+	// Imports describes historical imports from external sources (for example
+	// "hubble"); preserved by the daily runs.
+	Imports map[string]*BackfillInfo `json:"imports,omitempty"`
 }
 
 // BackfillInfo is the backfill section of the metadata.
