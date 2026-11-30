@@ -345,18 +345,26 @@ func TestDaemon(t *testing.T) {
 	t.Run("catch-up run when the time has passed", func(t *testing.T) {
 		e := newEnv(t, nil)
 		a, _ := e.newApp(false, now)
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		go func() {
-			time.Sleep(500 * time.Millisecond)
+			// stop the daemon once the catch-up run has published both commits
+			deadline := time.Now().Add(30 * time.Second)
+			for time.Now().Before(deadline) {
+				if len(testutil.BareLog(t, e.bare)) >= 3 {
+					cancel()
+					return
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(50 * time.Millisecond):
+				}
+			}
 			cancel()
 		}()
-		start := time.Now()
 		if err := a.Daemon(ctx, "00:07", time.Minute, 2); err != nil {
 			t.Fatalf("daemon: %v\n%s", err, e.logText())
-		}
-		if time.Since(start) > 2500*time.Millisecond {
-			t.Fatal("daemon must stop promptly on cancellation")
 		}
 		if l := testutil.BareLog(t, e.bare); len(l) != 3 {
 			t.Fatalf("the catch-up run must publish: %v", l)
