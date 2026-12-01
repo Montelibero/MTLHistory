@@ -6,7 +6,10 @@ name: collect
 
 on:
   schedule:
-    - cron: "7 0 * * *"
+    # Three attempts per day: GitHub's scheduler delays or drops events
+    # (observed: 7h50m late, and one day missed entirely), while the run is
+    # idempotent — the first successful one collects, the rest skip in ~15s.
+    - cron: "7 0,2,4 * * *"
   workflow_dispatch:
     inputs:
       command:
